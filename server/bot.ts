@@ -1,6 +1,16 @@
 import TelegramBot from "node-telegram-bot-api";
 import { log } from "./index";
 
+interface SoundCloudTranscoding {
+  url: string;
+  preset: string;
+  duration: number;
+  format: {
+    protocol: string;
+    mime_type: string;
+  };
+}
+
 interface SoundCloudTrack {
   id: number;
   title: string;
@@ -14,7 +24,9 @@ interface SoundCloudTrack {
   playback_count: number;
   likes_count: number;
   genre: string;
-  stream_url?: string;
+  media?: {
+    transcodings: SoundCloudTranscoding[];
+  };
 }
 
 interface BotStats {
@@ -88,6 +100,39 @@ async function searchSoundCloud(query: string, limit = 5): Promise<SoundCloudTra
   return data.collection || [];
 }
 
+async function getStreamUrl(track: SoundCloudTrack): Promise<string | null> {
+  const clientId = await getSoundCloudClientId();
+  if (!clientId || !track.media?.transcodings) return null;
+
+  const progressive = track.media.transcodings.find(
+    (t) => t.format.protocol === "progressive"
+  );
+  const transcoding = progressive || track.media.transcodings[0];
+  if (!transcoding) return null;
+
+  try {
+    const res = await fetch(`${transcoding.url}?client_id=${clientId}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.url || null;
+  } catch (err) {
+    log(`Failed to get stream URL: ${err}`, "bot");
+    return null;
+  }
+}
+
+async function downloadAudio(url: string): Promise<Buffer | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const arrayBuffer = await res.arrayBuffer();
+    return Buffer.from(arrayBuffer);
+  } catch (err) {
+    log(`Failed to download audio: ${err}`, "bot");
+    return null;
+  }
+}
+
 function formatDuration(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60);
@@ -117,6 +162,9 @@ export function getBotStats() {
   };
 }
 
+const searchCache = new Map<string, SoundCloudTrack[]>();
+let cacheCounter = 0;
+
 export function startBot() {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
@@ -145,7 +193,7 @@ export function startBot() {
       `\\- Просто отправь название песни или исполнителя\n` +
       `\\- Используй /search \\<запрос\\> для поиска\n` +
       `\\- /help \\- показать справку\n\n` +
-      `Попробуй прямо сейчас\\!`;
+      `Я отправлю тебе аудио прямо в чат\\!`;
 
     await bot.sendMessage(chatId, welcomeMessage, {
       parse_mode: "MarkdownV2",
@@ -163,9 +211,9 @@ export function startBot() {
       `/search \\<запрос\\> \\- поиск треков\n` +
       `/help \\- показать эту справку\n\n` +
       `*Поиск:*\n` +
-      `Просто отправь текстовое сообщение с названием песни, исполнителя или альбома\\. ` +
-      `Я найду до 5 лучших результатов на SoundCloud\\.\n\n` +
-      `Каждый результат содержит ссылку для прослушивания\\.`;
+      `Просто отправь текстовое сообщение с названием песни\\. ` +
+      `Я покажу список результатов — нажми на нужный трек, ` +
+      `и я отправлю аудиофайл прямо в чат\\.`;
 
     await bot.sendMessage(chatId, helpMessage, {
       parse_mode: "MarkdownV2",
@@ -198,20 +246,88 @@ export function startBot() {
     const data = query.data;
     if (!data) return;
 
-    if (data.startsWith("more:")) {
-      const searchQuery = data.substring(5);
-      const chatId = query.message?.chat.id;
-      if (chatId) {
-        await performSearch(bot, chatId, searchQuery, 10);
-      }
+    const chatId = query.message?.chat.id;
+    if (!chatId) {
+      await bot.answerCallbackQuery(query.id);
+      return;
     }
 
-    await bot.answerCallbackQuery(query.id);
+    if (data.startsWith("dl:")) {
+      const [, cacheKey, indexStr] = data.split(":");
+      const index = parseInt(indexStr, 10);
+      const tracks = searchCache.get(cacheKey);
+      const track = tracks?.[index];
+
+      if (!track) {
+        await bot.answerCallbackQuery(query.id, { text: "Трек не найден, попробуй поиск заново" });
+        return;
+      }
+
+      await bot.answerCallbackQuery(query.id, { text: "Загружаю аудио..." });
+      await sendTrackAudio(bot, chatId, track);
+    } else if (data.startsWith("more:")) {
+      const searchQuery = data.substring(5);
+      await bot.answerCallbackQuery(query.id);
+      await performSearch(bot, chatId, searchQuery, 10);
+    } else {
+      await bot.answerCallbackQuery(query.id);
+    }
   });
 
   bot.on("polling_error", (err) => {
     log(`Polling error: ${err.message}`, "bot");
   });
+}
+
+async function sendTrackAudio(bot: TelegramBot, chatId: number, track: SoundCloudTrack) {
+  const statusMsg = await bot.sendMessage(chatId, `Загружаю "${track.title}"...`);
+
+  try {
+    const streamUrl = await getStreamUrl(track);
+    if (!streamUrl) {
+      await bot.editMessageText(
+        `Не удалось получить аудио для "${track.title}". Трек может быть недоступен для скачивания.`,
+        { chat_id: chatId, message_id: statusMsg.message_id }
+      );
+      return;
+    }
+
+    const audioBuffer = await downloadAudio(streamUrl);
+    if (!audioBuffer) {
+      await bot.editMessageText(
+        `Ошибка при загрузке "${track.title}". Попробуй позже.`,
+        { chat_id: chatId, message_id: statusMsg.message_id }
+      );
+      return;
+    }
+
+    await bot.deleteMessage(chatId, statusMsg.message_id).catch(() => {});
+
+    const duration = Math.floor(track.duration / 1000);
+    const caption = `${track.user?.username || "Unknown"} — ${track.title}`;
+
+    let thumbnailUrl: string | undefined;
+    if (track.artwork_url) {
+      thumbnailUrl = track.artwork_url.replace("-large", "-t500x500");
+    }
+
+    await bot.sendAudio(chatId, audioBuffer, {
+      title: track.title,
+      performer: track.user?.username || "Unknown",
+      duration: duration,
+      caption: caption,
+      ...(thumbnailUrl ? { thumb: thumbnailUrl } : {}),
+    }, {
+      filename: `${track.title.replace(/[^\w\s-]/g, "").trim()}.mp3`,
+      contentType: "audio/mpeg",
+    });
+  } catch (err: any) {
+    log(`Send audio error: ${err.message}`, "bot");
+    await bot.editMessageText(
+      `Произошла ошибка при отправке аудио. Попробуй ещё раз.`,
+      { chat_id: chatId, message_id: statusMsg.message_id }
+    ).catch(() => {});
+  }
 }
 
 async function performSearch(bot: TelegramBot, chatId: number, query: string, limit = 5) {
@@ -230,24 +346,31 @@ async function performSearch(bot: TelegramBot, chatId: number, query: string, li
       return;
     }
 
-    let resultText = `*Результаты поиска: "${escapeMarkdown(query)}"*\n\n`;
+    const cacheKey = `s${++cacheCounter}`;
+    searchCache.set(cacheKey, tracks);
+    setTimeout(() => searchCache.delete(cacheKey), 10 * 60 * 1000);
+
+    let resultText = `*Результаты поиска: "${escapeMarkdown(query)}"*\n` +
+      `Нажми на трек, чтобы получить аудио:\n\n`;
 
     tracks.forEach((track, i) => {
       const title = escapeMarkdown(track.title || "Без названия");
       const artist = escapeMarkdown(track.user?.username || "Неизвестный");
       const duration = formatDuration(track.duration);
-      const plays = formatNumber(track.playback_count);
-      const likes = formatNumber(track.likes_count);
-      const url = track.permalink_url;
 
       resultText +=
-        `*${i + 1}\\. ${title}*\n` +
-        `    ${artist}\n` +
-        `    ${escapeMarkdown(duration)} \\| ${escapeMarkdown(plays)} plays \\| ${escapeMarkdown(likes)} likes\n` +
-        `    [Слушать на SoundCloud](${url})\n\n`;
+        `*${i + 1}\\.* ${title}\n` +
+        `      ${artist} \\| ${escapeMarkdown(duration)}\n\n`;
     });
 
     const inlineKeyboard: TelegramBot.InlineKeyboardButton[][] = [];
+
+    tracks.forEach((track, i) => {
+      const label = `${track.title.substring(0, 35)}${track.title.length > 35 ? "..." : ""} — ${formatDuration(track.duration)}`;
+      inlineKeyboard.push([
+        { text: `${i + 1}. ${label}`, callback_data: `dl:${cacheKey}:${i}` },
+      ]);
+    });
 
     if (limit <= 5) {
       inlineKeyboard.push([
@@ -260,7 +383,7 @@ async function performSearch(bot: TelegramBot, chatId: number, query: string, li
       message_id: loadingMsg.message_id,
       parse_mode: "MarkdownV2",
       disable_web_page_preview: true,
-      reply_markup: inlineKeyboard.length > 0 ? { inline_keyboard: inlineKeyboard } : undefined,
+      reply_markup: { inline_keyboard: inlineKeyboard },
     });
   } catch (err: any) {
     log(`Search error: ${err.message}`, "bot");
