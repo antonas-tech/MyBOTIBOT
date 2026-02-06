@@ -188,7 +188,7 @@ export function startBot() {
 
     const welcomeMessage =
       `*SoundCloud Search Bot*\n\n` +
-      `Привет\\! Я помогу тебе найти музыку на SoundCloud\\.\n\n` +
+      `привет\\! Я помогу тебе найти музыку на SoundCloud\\.\n\n` +
       `*Как пользоваться:*\n` +
       `\\- Просто отправь название песни или исполнителя\n` +
       `\\- Используй /search \\<запрос\\> для поиска\n` +
