@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Bot, Music, Users, Search, Clock, ExternalLink, Send, Headphones } from "lucide-react";
-import { SiTelegram, SiSoundcloud } from "react-icons/si";
+import { Bot, Music, Users, Search, Clock, Send, Headphones } from "lucide-react";
+import { SiTelegram, SiSoundcloud, SiYoutubemusic, SiApplemusic } from "react-icons/si";
 import { Button } from "@/components/ui/button";
 
 interface BotStatus {
@@ -43,11 +43,11 @@ export default function Home() {
               <Headphones className="w-8 h-8 text-[#FF5500]" />
             </div>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
-              SoundCloud Search Bot
+              Music Search Bot
             </h1>
           </div>
           <p className="text-muted-foreground text-lg max-w-xl mx-auto">
-            Telegram-бот для поиска музыки на SoundCloud. Отправь название песни — получи ссылку.
+            Telegram-бот для поиска музыки. Ищи треки в SoundCloud, YouTube Music и Apple Music — слушай прямо в чате.
           </p>
         </header>
 
@@ -113,7 +113,7 @@ export default function Home() {
                 <div className="h-8 w-24 bg-muted animate-pulse rounded-md" />
               ) : (
                 <p className="text-2xl font-bold" data-testid="text-uptime">
-                  {status ? formatUptime(status.uptimeSeconds) : "—"}
+                  {status ? formatUptime(status.uptimeSeconds) : "--"}
                 </p>
               )}
             </CardContent>
@@ -144,10 +144,44 @@ export default function Home() {
           </Card>
         )}
 
-        <Card data-testid="card-how-to-use">
+        <Card className="mb-4" data-testid="card-services">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Music className="w-5 h-5" />
+              Поддерживаемые сервисы
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="flex items-center gap-3 p-4 rounded-md bg-muted/50">
+                <SiSoundcloud className="w-8 h-8 text-[#FF5500] shrink-0" />
+                <div>
+                  <p className="font-semibold">SoundCloud</p>
+                  <p className="text-xs text-muted-foreground">Полные треки</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 p-4 rounded-md bg-muted/50">
+                <SiYoutubemusic className="w-8 h-8 text-[#FF0000] shrink-0" />
+                <div>
+                  <p className="font-semibold">YouTube Music</p>
+                  <p className="text-xs text-muted-foreground">Полные треки</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 p-4 rounded-md bg-muted/50">
+                <SiApplemusic className="w-8 h-8 text-[#FA243C] shrink-0" />
+                <div>
+                  <p className="font-semibold">Apple Music</p>
+                  <p className="text-xs text-muted-foreground">Превью 30 сек</p>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4" data-testid="card-how-to-use">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Headphones className="w-5 h-5" />
               Как пользоваться
             </CardTitle>
           </CardHeader>
@@ -157,9 +191,9 @@ export default function Home() {
                 <div className="flex items-center justify-center w-10 h-10 rounded-md bg-[#26A5E4]/10 dark:bg-[#26A5E4]/20">
                   <span className="text-lg font-bold text-[#26A5E4]">1</span>
                 </div>
-                <h3 className="font-semibold">Открой бота</h3>
+                <h3 className="font-semibold">Выбери сервис</h3>
                 <p className="text-sm text-muted-foreground">
-                  Найди бота в Telegram по ссылке выше или в поиске
+                  Нажми /start и выбери SoundCloud, YouTube Music или Apple Music
                 </p>
               </div>
               <div className="flex flex-col gap-2">
@@ -168,26 +202,26 @@ export default function Home() {
                 </div>
                 <h3 className="font-semibold">Отправь запрос</h3>
                 <p className="text-sm text-muted-foreground">
-                  Напиши название песни, исполнителя или альбома
+                  Напиши название песни или исполнителя
                 </p>
               </div>
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-center w-10 h-10 rounded-md bg-green-500/10 dark:bg-green-500/20">
                   <span className="text-lg font-bold text-green-600 dark:text-green-400">3</span>
                 </div>
-                <h3 className="font-semibold">Слушай музыку</h3>
+                <h3 className="font-semibold">Слушай в чате</h3>
                 <p className="text-sm text-muted-foreground">
-                  Получи ссылки на треки и слушай прямо в SoundCloud
+                  Выбери трек из списка — аудио придёт прямо в Telegram
                 </p>
               </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="mt-4" data-testid="card-commands">
+        <Card data-testid="card-commands">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <SiSoundcloud className="w-5 h-5 text-[#FF5500]" />
+              <Bot className="w-5 h-5" />
               Команды бота
             </CardTitle>
           </CardHeader>
@@ -195,15 +229,19 @@ export default function Home() {
             <div className="space-y-3">
               <div className="flex items-start gap-3 p-3 rounded-md bg-muted/50">
                 <code className="text-sm font-mono text-foreground bg-muted px-2 py-0.5 rounded-md whitespace-nowrap">/start</code>
-                <span className="text-sm text-muted-foreground">Начать работу с ботом</span>
+                <span className="text-sm text-muted-foreground">Выбрать сервис для поиска</span>
+              </div>
+              <div className="flex items-start gap-3 p-3 rounded-md bg-muted/50">
+                <code className="text-sm font-mono text-foreground bg-muted px-2 py-0.5 rounded-md whitespace-nowrap">/service</code>
+                <span className="text-sm text-muted-foreground">Сменить сервис поиска</span>
               </div>
               <div className="flex items-start gap-3 p-3 rounded-md bg-muted/50">
                 <code className="text-sm font-mono text-foreground bg-muted px-2 py-0.5 rounded-md whitespace-nowrap">/search</code>
-                <span className="text-sm text-muted-foreground">Поиск трека по названию, например: /search Radiohead Creep</span>
+                <span className="text-sm text-muted-foreground">Поиск трека, например: /search Radiohead Creep</span>
               </div>
               <div className="flex items-start gap-3 p-3 rounded-md bg-muted/50">
                 <code className="text-sm font-mono text-foreground bg-muted px-2 py-0.5 rounded-md whitespace-nowrap">/help</code>
-                <span className="text-sm text-muted-foreground">Показать справку по командам</span>
+                <span className="text-sm text-muted-foreground">Показать справку</span>
               </div>
               <div className="flex items-start gap-3 p-3 rounded-md bg-muted/50">
                 <code className="text-sm font-mono text-foreground bg-muted px-2 py-0.5 rounded-md whitespace-nowrap">текст</code>
@@ -215,7 +253,7 @@ export default function Home() {
 
         <footer className="mt-8 text-center">
           <p className="text-xs text-muted-foreground">
-            Powered by SoundCloud API & Telegram Bot API
+            Powered by SoundCloud, YouTube & iTunes APIs
           </p>
         </footer>
       </div>
